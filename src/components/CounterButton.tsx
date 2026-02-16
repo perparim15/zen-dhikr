@@ -1,16 +1,18 @@
 // src/components/CounterButton.tsx
 'use client';
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { motion, useAnimation } from 'framer-motion';
 import { useDhikrStore } from '@/lib/store';
 import { MODES } from '@/lib/constants';
 import { ProgressRing } from './ProgressRing';
+import { GoalCelebration } from './GoalCelebration';
 
 /**
  * The giant tap-anywhere counter area.
  * Displays the current count with a progress ring and handles
- * tap (increment), long-press (reset), and haptic feedback.
+ * tap (increment), long-press (reset), haptic feedback,
+ * and goal celebration overlay.
  */
 export function CounterButton() {
     const counts = useDhikrStore((s) => s.counts);
@@ -23,11 +25,13 @@ export function CounterButton() {
     const mode = MODES[currentModeIndex];
     const count = counts[mode.id];
     const progress = target > 0 ? Math.min(count / target, 1) : 0;
-    const goalReached = target > 0 && count > 0 && count % target === 0;
 
     const controls = useAnimation();
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const isLongPress = useRef(false);
+
+    // ── Goal celebration state ──
+    const [showCelebration, setShowCelebration] = useState(false);
 
     /** Vibrate if enabled */
     const vibrate = useCallback(
@@ -46,12 +50,20 @@ export function CounterButton() {
         increment();
         vibrate(10);
 
+        // Check if the NEW count hits the target (count is pre-increment here,
+        // so newCount = count + 1)
+        const newCount = count + 1;
+        if (target > 0 && newCount > 0 && newCount % target === 0) {
+            // Trigger celebration — counting continues, no reset
+            setShowCelebration(true);
+        }
+
         // Micro-animation: quick scale bump
         controls.start({
             scale: [1, 0.95, 1],
             transition: { duration: 0.15, ease: 'easeOut' },
         });
-    }, [increment, vibrate, controls]);
+    }, [increment, vibrate, controls, count, target]);
 
     /** Long-press start → begin timer for reset */
     const handlePointerDown = useCallback(() => {
@@ -75,34 +87,48 @@ export function CounterButton() {
         }
     }, []);
 
-    return (
-        <div
-            className="relative flex-1 flex items-center justify-center w-full cursor-pointer active:bg-white/[0.02] transition-colors duration-100"
-            onClick={handleTap}
-            onPointerDown={handlePointerDown}
-            onPointerUp={handlePointerUp}
-            onPointerLeave={handlePointerUp}
-            role="button"
-            aria-label={`Count ${mode.label}. Current count: ${count}`}
-            tabIndex={0}
-        >
-            {/* Progress Ring */}
-            <ProgressRing
-                progress={progress}
-                accentHex={mode.accentHex}
-                size={260}
-                strokeWidth={3}
-            />
+    /** Dismiss celebration — counting continues normally */
+    const handleDismissCelebration = useCallback(() => {
+        setShowCelebration(false);
+    }, []);
 
-            {/* The Giant Number */}
-            <motion.span
-                animate={controls}
-                className={`text-giant font-bold tracking-tighter select-none pointer-events-none z-10 ${mode.color} ${goalReached ? 'animate-goal-glow' : ''
-                    }`}
-                style={{ fontVariantNumeric: 'tabular-nums' }}
+    return (
+        <>
+            <div
+                className="relative flex-1 flex items-center justify-center w-full cursor-pointer active:bg-white/[0.02] transition-colors duration-100"
+                onClick={handleTap}
+                onPointerDown={handlePointerDown}
+                onPointerUp={handlePointerUp}
+                onPointerLeave={handlePointerUp}
+                role="button"
+                aria-label={`Count ${mode.label}. Current count: ${count}`}
+                tabIndex={0}
             >
-                {count}
-            </motion.span>
-        </div>
+                {/* Progress Ring */}
+                <ProgressRing
+                    progress={progress}
+                    accentHex={mode.accentHex}
+                    size={260}
+                    strokeWidth={3}
+                />
+
+                {/* The Giant Number */}
+                <motion.span
+                    animate={controls}
+                    className={`text-giant font-bold tracking-tighter select-none pointer-events-none z-10 ${mode.color}`}
+                    style={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                    {count}
+                </motion.span>
+            </div>
+
+            {/* Goal Celebration Overlay */}
+            <GoalCelebration
+                show={showCelebration}
+                accentHex={mode.accentHex}
+                target={target}
+                onDismiss={handleDismissCelebration}
+            />
+        </>
     );
 }
